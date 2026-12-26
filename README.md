@@ -15,6 +15,21 @@ macOS 桌面应用，帮助摄影师快速筛选 RAW 照片。选择文件夹后
 xcodebuild -project "photo culler.xcodeproj" -scheme "photo culler" -destination 'platform=macOS,arch=arm64' build
 ```
 
+## 发布
+
+推送新的 `vX.Y.Z` 标签即可触发[发布工作流](.github/workflows/release.yml)，其中 `X`、`Y`、`Z` 均为数字。标签指向的提交必须已合入 `main`。移动或删除已有标签不会触发发布。
+
+例如，将本地 `main` 与远端同步后，可用以下命令发布 `v1.2.3`。
+
+```bash
+git tag v1.2.3 main
+git push origin v1.2.3
+```
+
+工作流会将应用版本号设为 `1.2.3`，用工作流运行编号作为构建号。构建和校验通过后，工作流会创建 GitHub Release，自动生成更新说明并上传 `PhotoCuller-1.2.3-arm64.dmg`。
+
+DMG 适用于运行 macOS 14 及以上版本的 Apple 芯片 Mac。应用采用 ad hoc 签名，未经 Apple 公证。
+
 ## 功能
 
 各功能的完整行为规范见 [`openspec/specs/`](openspec/specs/)。

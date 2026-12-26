@@ -1,0 +1,68 @@
+name: Release DMG
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+jobs:
+  release:
+    if: github.event.created
+    runs-on: macos-26
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check that main contains the tagged commit
+        run: |
+          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+            echo "::error::Merge the tagged commit into main before publishing $GITHUB_REF_NAME."
+            exit 1
+          fi
+          echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
+      - name: Build Photo Culler
+        run: |
+          xcodebuild -project "photo culler.xcodeproj" -scheme "photo culler" \
+            -configuration Release -destination 'platform=macOS,arch=arm64' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            ARCHS=arm64 CODE_SIGN_IDENTITY=- \
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+            build
+
+      - name: Sign and package DMG
+        run: |
+          image="$RUNNER_TEMP/image"
+          app="$image/photo culler.app"
+          mkdir "$image"
+          ditto "$RUNNER_TEMP/DerivedData/Build/Products/Release/photo culler.app" "$app"
+
+          # Keep Xcode's sandbox entitlements, but remove debugger access for distribution.
+          entitlements="$RUNNER_TEMP/entitlements.plist"
+          codesign -d --entitlements - --xml "$app" > "$entitlements"
+          debug_key='com\.apple\.security\.get-task-allow'
+          if plutil -type "$debug_key" "$entitlements" > /dev/null; then
+            plutil -remove "$debug_key" "$entitlements"
+            codesign --force --sign - --entitlements "$entitlements" "$app"
+          fi
+          codesign --verify --strict --deep "$app"
+
+          ln -s /Applications "$image/Applications"
+          dmg="$RUNNER_TEMP/PhotoCuller-$VERSION-arm64.dmg"
+          hdiutil create -volname "Photo Culler" -srcfolder "$image" -fs HFS+ -format UDZO "$dmg"
+          hdiutil verify "$dmg"
+          echo "DMG=$dmg" >> "$GITHUB_ENV"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "$DMG" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Photo Culler $VERSION" --generate-notes \
+            --notes "适用于 macOS 14 及以上的 Apple 芯片 Mac。应用采用 ad hoc 签名，尚未经过 Apple 公证。"
